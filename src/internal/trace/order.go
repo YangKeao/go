@@ -1199,6 +1199,15 @@ func (s *gState) endRegion(r userRegion) error {
 		return nil
 	}
 	if next := s.regions[len(s.regions)-1]; next != r {
+		// Ref github.com/tikv/pd/pull/8847. TiDB doesn't use the region API correctly.
+		for i := len(s.regions) - 1; i >= 0; i-- {
+			if s.regions[i] == r {
+				// We found the region, so we can remove it.
+				s.regions = append(s.regions[:i], s.regions[i+1:]...)
+				return nil
+			}
+		}
+
 		return fmt.Errorf("misuse of region in goroutine %v: region end %v when the inner-most active region start event is %v", s.id, r, next)
 	}
 	s.regions = s.regions[:len(s.regions)-1]
