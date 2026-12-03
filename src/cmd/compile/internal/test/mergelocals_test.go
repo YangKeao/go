@@ -10,8 +10,10 @@ import (
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/src"
+	"internal/buildcfg"
 	"internal/testenv"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -190,5 +192,41 @@ func TestMergeLocalsIntegration(t *testing.T) {
 	if n3 == 0 {
 		t.Logf("%s\n", string(out))
 		t.Fatalf("expected at least one clump of 3, got: %+v", got)
+	}
+}
+
+func TestMergeLocalsWBMove(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	if !buildcfg.Experiment.RegabiArgs {
+		t.Skip("requires register ABI for direct runtime.wbMove SSA args")
+	}
+	switch runtime.GOARCH {
+	case "amd64", "arm64", "loong64", "ppc64", "ppc64le", "riscv64":
+	default:
+		t.Skipf("skipping on %s", runtime.GOARCH)
+	}
+
+	// Verify that non-escaping stack temporaries passed to compiler-generated
+	// runtime.wbMove calls are still eligible for stack slot merging (issue 83585).
+	tmpdir := t.TempDir()
+	src := filepath.Join("testdata", "mergelocals", "wbmove.go")
+	obj := filepath.Join(tmpdir, "p.a")
+	out, err := testenv.Command(t, testenv.GoToolPath(t), "tool", "compile",
+		"-p=p", "-c", "1", "-o", obj, "-d=mergelocalstrace=1,mergelocals=1",
+		src).CombinedOutput()
+	if err != nil {
+		t.Fatalf("failed to compile: %v\n%s", err, out)
+	}
+	const wantPrefix = "F: "
+	const wantSuffix = "bytes of stack space saved via stack slot merging"
+	found := false
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, wantPrefix) && strings.Contains(line, wantSuffix) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected stack slot merging in F, got output:\n%s", out)
 	}
 }

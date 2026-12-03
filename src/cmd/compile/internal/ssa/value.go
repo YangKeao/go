@@ -697,8 +697,20 @@ func (v *Value) AddrSinkArg(idx int) bool {
 	if idx == 0 {
 		return ssaop.OpcodeTable[v.Op].AddrSinkArg0
 	}
-	if idx == 1 {
-		return ssaop.OpcodeTable[v.Op].AddrSinkArg1
+	if idx == 1 && ssaop.OpcodeTable[v.Op].AddrSinkArg1 {
+		return true
+	}
+	if v.Op.IsCall() {
+		if ac, ok := v.Aux.(*AuxCall); ok && ac.Fn != nil {
+			switch ac.Fn {
+			case ir.Syms.WBMove:
+				// runtime.wbMove(typ, dst, src) only reads pointers from dst and src.
+				return idx == 1 || idx == 2
+			case ir.Syms.WBZero:
+				// runtime.wbZero(typ, dst) only reads pointers from dst.
+				return idx == 1
+			}
+		}
 	}
 	return false
 }
